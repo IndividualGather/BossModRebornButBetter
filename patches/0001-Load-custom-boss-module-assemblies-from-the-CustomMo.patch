@@ -1,4 +1,4 @@
-From 081a38f0c56baf52c3b704f286b468339c1ddc29 Mon Sep 17 00:00:00 2001
+From fd78e4a13218bf0501c2bfebcd2427dedb1d7b42 Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
@@ -12,14 +12,14 @@ plugin startup/shutdown (CustomPlugin.Initialize).
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  BossMod/BossModule/BossModule.cs          |   2 +-
- BossMod/BossModule/BossModuleRegistry.cs  |  34 +++-
+ BossMod/BossModule/BossModuleRegistry.cs  |  34 ++-
  BossMod/BossModule/ZoneModuleRegistry.cs  |   7 +-
  BossMod/Config/ConfigRoot.cs              |  16 +-
  BossMod/Config/GeneratedConfigMetadata.cs |   1 +
- BossMod/Framework/CustomModules.cs        | 219 ++++++++++++++++++++++
+ BossMod/Framework/CustomModules.cs        | 241 ++++++++++++++++++++++
  BossMod/Framework/Plugin.cs               |   2 +
  BossMod/Util/GeneratedEnumMetadata.cs     |   1 +
- 8 files changed, 278 insertions(+), 4 deletions(-)
+ 8 files changed, 300 insertions(+), 4 deletions(-)
  create mode 100644 BossMod/Framework/CustomModules.cs
 
 diff --git a/BossMod/BossModule/BossModule.cs b/BossMod/BossModule/BossModule.cs
@@ -139,10 +139,10 @@ index a142c145a..d2e68171e 100644
  
 diff --git a/BossMod/Framework/CustomModules.cs b/BossMod/Framework/CustomModules.cs
 new file mode 100644
-index 000000000..8f013e3e7
+index 000000000..77c6fd3a9
 --- /dev/null
 +++ b/BossMod/Framework/CustomModules.cs
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,241 @@
 +using System.IO;
 +using System.Reflection;
 +using System.Runtime.Loader;
@@ -209,6 +209,7 @@ index 000000000..8f013e3e7
 +                    Validate(assembly);
 +                    result.Add(assembly);
 +                    LogInfo($"Loaded custom module assembly {assembly.GetName()} from {file.FullName}");
++                    WarnIfBuiltAgainstOtherVersion(assembly);
 +                }
 +                catch (Exception e)
 +                {
@@ -300,6 +301,27 @@ index 000000000..8f013e3e7
 +            }
 +        }
 +        _plugins.Clear();
++    }
++
++    // Validate can't catch everything: a method body calling a plugin API that has changed only fails when it first runs
++    // (MissingMethodException mid-fight). Rejecting every DLL built against another version would force a rebuild on each
++    // update, so only warn, in chat as well, where it's seen before the next pull.
++    private static void WarnIfBuiltAgainstOtherVersion(Assembly assembly)
++    {
++        var plugin = typeof(CustomModules).Assembly.GetName();
++        var builtAgainst = Array.Find(assembly.GetReferencedAssemblies(), r => r.Name == plugin.Name)?.Version;
++        if (builtAgainst == null || builtAgainst == plugin.Version)
++            return;
++        var msg = $"{assembly.GetName().Name} was built against {plugin.Name} {builtAgainst}, but {plugin.Version} is installed. Some custom module code may fail mid-fight; rebuild it against the installed version.";
++        Service.Logger?.Warning($"[CustomModules] {msg}");
++        try
++        {
++            Service.ChatGui?.PrintError($"[CustomModules] {msg}");
++        }
++        catch (Exception e)
++        {
++            LogError($"Couldn't print version warning to chat: {e}");
++        }
 +    }
 +
 +    private static void LogInfo(string msg) => Service.Logger?.Information($"[CustomModules] {msg}");
