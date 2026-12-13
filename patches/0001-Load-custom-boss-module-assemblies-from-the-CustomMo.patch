@@ -1,4 +1,4 @@
-From fd78e4a13218bf0501c2bfebcd2427dedb1d7b42 Mon Sep 17 00:00:00 2001
+From 9167eb50964214735ef35f9d9dec40cb1552d263 Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
@@ -11,22 +11,61 @@ plugin startup/shutdown (CustomPlugin.Initialize).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- BossMod/BossModule/BossModule.cs          |   2 +-
- BossMod/BossModule/BossModuleRegistry.cs  |  34 ++-
- BossMod/BossModule/ZoneModuleRegistry.cs  |   7 +-
  BossMod/Config/ConfigRoot.cs              |  16 +-
  BossMod/Config/GeneratedConfigMetadata.cs |   1 +
+ BossMod/Encounters/BossModule.cs          |   2 +-
+ BossMod/Encounters/BossModuleRegistry.cs  |  34 ++-
+ BossMod/Encounters/ZoneModuleRegistry.cs  |   7 +-
  BossMod/Framework/CustomModules.cs        | 241 ++++++++++++++++++++++
- BossMod/Framework/Plugin.cs               |   2 +
+ BossMod/Plugin/Plugin.cs                  |   2 +
  BossMod/Util/GeneratedEnumMetadata.cs     |   1 +
  8 files changed, 300 insertions(+), 4 deletions(-)
  create mode 100644 BossMod/Framework/CustomModules.cs
 
-diff --git a/BossMod/BossModule/BossModule.cs b/BossMod/BossModule/BossModule.cs
-index cea1e0e3b..05ebceca4 100644
---- a/BossMod/BossModule/BossModule.cs
-+++ b/BossMod/BossModule/BossModule.cs
-@@ -117,7 +117,7 @@ public abstract class BossModule : IDisposable
+diff --git a/BossMod/Config/ConfigRoot.cs b/BossMod/Config/ConfigRoot.cs
+index 0e49c305d..7c290c270 100644
+--- a/BossMod/Config/ConfigRoot.cs
++++ b/BossMod/Config/ConfigRoot.cs
+@@ -17,7 +17,21 @@ public sealed class ConfigRoot
+     private readonly Dictionary<(ConfigNode node, ConfigFieldMetadata field), TransientOverride> _transient = [];
+     private int _transientVersion; // incremented under the lock whenever the overrides change
+ 
+-    public void Initialize() => GeneratedRegistries.RegisterConfigNodes(RegisterNode);
++    public void Initialize()
++    {
++        GeneratedRegistries.RegisterConfigNodes(RegisterNode);
++        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterConfigNodes), (Action<Type, ConfigNode>)RegisterCustomNode);
++    }
++
++    // custom config nodes replace built-in ones with the same type name, so their saved settings carry over
++    private void RegisterCustomNode(Type type, ConfigNode node)
++    {
++        if (type.FullName is { } fullName && _nodesByName.TryGetValue(fullName, out var existing))
++        {
++            _nodes.Remove(existing.GetType());
++        }
++        RegisterNode(type, node);
++    }
+ 
+     private void RegisterNode(Type type, ConfigNode node)
+     {
+diff --git a/BossMod/Config/GeneratedConfigMetadata.cs b/BossMod/Config/GeneratedConfigMetadata.cs
+index a142c145a..d2e68171e 100644
+--- a/BossMod/Config/GeneratedConfigMetadata.cs
++++ b/BossMod/Config/GeneratedConfigMetadata.cs
+@@ -84,6 +84,7 @@ internal static partial class GeneratedConfigMetadata
+     {
+         Dictionary<Type, ConfigTypeMetadata> result = [];
+         Register(result);
++        CustomModules.InvokeGenerated(nameof(GeneratedConfigMetadata), nameof(Register), result);
+         return result;
+     }
+ 
+diff --git a/BossMod/Encounters/BossModule.cs b/BossMod/Encounters/BossModule.cs
+index 05d281313..58cb5d340 100644
+--- a/BossMod/Encounters/BossModule.cs
++++ b/BossMod/Encounters/BossModule.cs
+@@ -118,7 +118,7 @@ public abstract class BossModule : IDisposable
              ReportError(null, $"State {StateMachine.ActiveState?.ID:X}: Activating a component of type {typeof(T)} when another of the same type is already active; old one is deactivated automatically");
              DeactivateComponent<T>();
          }
@@ -35,10 +74,10 @@ index cea1e0e3b..05ebceca4 100644
          {
              throw new InvalidOperationException($"Boss component {typeof(T).FullName} was not registered by BossMod.SourceGen");
          }
-diff --git a/BossMod/BossModule/BossModuleRegistry.cs b/BossMod/BossModule/BossModuleRegistry.cs
+diff --git a/BossMod/Encounters/BossModuleRegistry.cs b/BossMod/Encounters/BossModuleRegistry.cs
 index e30ffd788..e8f381195 100644
---- a/BossMod/BossModule/BossModuleRegistry.cs
-+++ b/BossMod/BossModule/BossModuleRegistry.cs
+--- a/BossMod/Encounters/BossModuleRegistry.cs
++++ b/BossMod/Encounters/BossModuleRegistry.cs
 @@ -60,7 +60,39 @@ public static class BossModuleRegistry
      private static readonly Dictionary<Type, Info> _modulesByType = []; // [module-type] = module info
      private static readonly Dictionary<string, Info> _modulesByName = []; // [module-type-full-name] = module info
@@ -80,10 +119,10 @@ index e30ffd788..e8f381195 100644
  
      private static void Register(Info info)
      {
-diff --git a/BossMod/BossModule/ZoneModuleRegistry.cs b/BossMod/BossModule/ZoneModuleRegistry.cs
+diff --git a/BossMod/Encounters/ZoneModuleRegistry.cs b/BossMod/Encounters/ZoneModuleRegistry.cs
 index aab8bde9e..0e717571f 100644
---- a/BossMod/BossModule/ZoneModuleRegistry.cs
-+++ b/BossMod/BossModule/ZoneModuleRegistry.cs
+--- a/BossMod/Encounters/ZoneModuleRegistry.cs
++++ b/BossMod/Encounters/ZoneModuleRegistry.cs
 @@ -15,7 +15,12 @@ public static class ZoneModuleRegistry
  
      private static readonly Dictionary<uint, Info> _modulesByCFC = [];
@@ -98,45 +137,6 @@ index aab8bde9e..0e717571f 100644
  
      private static void Register(Info info)
      {
-diff --git a/BossMod/Config/ConfigRoot.cs b/BossMod/Config/ConfigRoot.cs
-index db1a8cf3a..2d6105266 100644
---- a/BossMod/Config/ConfigRoot.cs
-+++ b/BossMod/Config/ConfigRoot.cs
-@@ -17,7 +17,21 @@ public sealed class ConfigRoot
-     private readonly Dictionary<(ConfigNode node, ConfigFieldMetadata field), TransientOverride> _transient = [];
-     private int _transientVersion; // incremented under the lock whenever the overrides change
- 
--    public void Initialize() => GeneratedRegistries.RegisterConfigNodes(RegisterNode);
-+    public void Initialize()
-+    {
-+        GeneratedRegistries.RegisterConfigNodes(RegisterNode);
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterConfigNodes), (Action<Type, ConfigNode>)RegisterCustomNode);
-+    }
-+
-+    // custom config nodes replace built-in ones with the same type name, so their saved settings carry over
-+    private void RegisterCustomNode(Type type, ConfigNode node)
-+    {
-+        if (type.FullName is { } fullName && _nodesByName.TryGetValue(fullName, out var existing))
-+        {
-+            _nodes.Remove(existing.GetType());
-+        }
-+        RegisterNode(type, node);
-+    }
- 
-     private void RegisterNode(Type type, ConfigNode node)
-     {
-diff --git a/BossMod/Config/GeneratedConfigMetadata.cs b/BossMod/Config/GeneratedConfigMetadata.cs
-index a142c145a..d2e68171e 100644
---- a/BossMod/Config/GeneratedConfigMetadata.cs
-+++ b/BossMod/Config/GeneratedConfigMetadata.cs
-@@ -84,6 +84,7 @@ internal static partial class GeneratedConfigMetadata
-     {
-         Dictionary<Type, ConfigTypeMetadata> result = [];
-         Register(result);
-+        CustomModules.InvokeGenerated(nameof(GeneratedConfigMetadata), nameof(Register), result);
-         return result;
-     }
- 
 diff --git a/BossMod/Framework/CustomModules.cs b/BossMod/Framework/CustomModules.cs
 new file mode 100644
 index 000000000..77c6fd3a9
@@ -384,22 +384,22 @@ index 000000000..77c6fd3a9
 +        }
 +    }
 +}
-diff --git a/BossMod/Framework/Plugin.cs b/BossMod/Framework/Plugin.cs
-index 0c490319b..fedac55be 100644
---- a/BossMod/Framework/Plugin.cs
-+++ b/BossMod/Framework/Plugin.cs
-@@ -149,6 +149,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
-         _configUI = new(Service.Config, _ws, new DirectoryInfo(replayDir), _rotationDB);
-         _wndRotation = new(_rotation, _amex, () => OpenConfigUI("Autorotation presets"));
-         _wndDebug = new(_ws, _rotation, _zonemod, _amex, _movementOverride, _hintsBuilder, _dalamud, _rsr);
+diff --git a/BossMod/Plugin/Plugin.cs b/BossMod/Plugin/Plugin.cs
+index ea6a3ff90..aee6f775a 100644
+--- a/BossMod/Plugin/Plugin.cs
++++ b/BossMod/Plugin/Plugin.cs
+@@ -141,6 +141,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
+         UIPlanDatabaseEditor.ReplayDirectory = new(replayDir);
+         _wndPlan = new(_planner, _amex, () => OpenSettings("Presets"));
+         _wndDebug = new(_ws, _planner, _zonemod, _amex, _movementOverride, _hintsBuilder, _rsr);
 +        CustomModules.InitializePlugins(_ws, _bossmod, _zonemod); // fork addition
-         RebornUI.MaterialUI.Start(_dalamud, _ws, _rotationDB, _rotation, _ai, new DirectoryInfo(replayDir));
- 
-         _dalamud.UiBuilder.DisableAutomaticUiHide = true;
-@@ -162,6 +163,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
+         RebornUI.MaterialUI.Start(_dalamud, _ws, _presetDB, _planDB, _planner, _ai, new DirectoryInfo(replayDir));
+         _commands = new(OpenSettings, _wndDebug, _wndReplay, _wndPlan, _ai, _planner);
+         _frame = new(_ws, _hints, _wsSync, _partyRoles, _bossmod, _zonemod, _hintsBuilder, _amex, _movementOverride, _planner, _ai, _broadcast, _dtr, new(_ws, _hints, _movementOverride, _amex, _cancelCastTweak));
+@@ -156,6 +157,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
          await Service.Framework.RunOnFrameworkThread(() =>
          {
-             _dalamud.UiBuilder.Draw -= DrawUI;
+             _dalamud.UiBuilder.Draw -= _frame.Run;
 +            CustomModules.DisposePlugins(); // fork addition
              _wndBossmod.Dispose();
              Service.Condition.ConditionChange -= OnConditionChanged;
