@@ -1,4 +1,4 @@
-From 1104d99b1ad0e2a481ae91307eab473f08d6fc4b Mon Sep 17 00:00:00 2001
+From ef60277a64c4426d4bc131e2f3ff3c173b960b2a Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
@@ -83,7 +83,7 @@ index bec48b083..0d8f639ad 100644
      }
  
 diff --git a/BossMod/Encounters/BossModule.cs b/BossMod/Encounters/BossModule.cs
-index 7550ed06d..30c3a43ee 100644
+index 7a1bcc0c2..4733e2e5d 100644
 --- a/BossMod/Encounters/BossModule.cs
 +++ b/BossMod/Encounters/BossModule.cs
 @@ -118,7 +118,7 @@ public abstract class BossModule : IDisposable
@@ -406,7 +406,7 @@ index 000000000..77c6fd3a9
 +    }
 +}
 diff --git a/BossMod/Plugin/Plugin.cs b/BossMod/Plugin/Plugin.cs
-index c06e21560..072d4c789 100644
+index 3be172937..8301a59bc 100644
 --- a/BossMod/Plugin/Plugin.cs
 +++ b/BossMod/Plugin/Plugin.cs
 @@ -142,6 +142,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
@@ -417,12 +417,12 @@ index c06e21560..072d4c789 100644
          RebornUI.MaterialUI.Start(_dalamud, _ws, _presetDB, _planDB, _planner, _ai, new DirectoryInfo(replayDir));
          _commands = new(OpenSettings, _wndDebug, _wndReplay, _wndPlan, _ai, _planner);
          _frame = new(_ws, _hints, _wsSync, _partyRoles, _bossmod, _zonemod, _hintsBuilder, _amex, _movementOverride, _planner, _ai, _broadcast, _dtr, new(_ws, _hints, _movementOverride, _amex, _cancelCastTweak));
-@@ -161,6 +162,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
-             _dalamud.UiBuilder.Draw -= _frame.Run;
+@@ -164,6 +165,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
+             }
              _dalamud.UiBuilder.Draw -= UpdateConfig;
              _dalamud.ActivePluginsChanged -= OnActivePluginsChanged;
 +            CustomModules.DisposePlugins(); // fork addition
-             _wndBossmod.Dispose();
+             _wndBossmod?.Dispose();
              Service.Condition.ConditionChange -= OnConditionChanged;
              Dx11ArenaRenderer.SetWorldOverlayNode(null);
 diff --git a/BossMod/Util/GeneratedEnumMetadata.cs b/BossMod/Util/GeneratedEnumMetadata.cs
