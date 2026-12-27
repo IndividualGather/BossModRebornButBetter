@@ -116,9 +116,10 @@ jobs:
             --output ..\build
           if ($LASTEXITCODE -ne 0) { throw "Build failed" }
           # custom module DLLs are compiled with this exact generator, so publish it next to the plugin
-          $gen = '..\build\BossMod.SourceGen.dll', 'BossMod.SourceGen\bin\Release\netstandard2.0\BossMod.SourceGen.dll' | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (!$gen) { throw "BossMod.SourceGen.dll not found" }
-          Copy-Item $gen ..\BossMod.SourceGen.dll
+          # (built on its own: the plugin build cleans it out of ..\build)
+          dotnet build --no-restore -c Release BossMod.SourceGen/BossMod.SourceGen.csproj --output ..\sourcegen
+          if ($LASTEXITCODE -ne 0) { throw "SourceGen build failed" }
+          Copy-Item ..\sourcegen\BossMod.SourceGen.dll ..\BossMod.SourceGen.dll
           # same packaging as upstream's publish workflow: take its list of files to keep, so new runtime
           # dependencies (e.g. RebornMaterial.dll in 7.5.7) end up in the zip without changes here
           $publish = Get-Content .github/workflows/publish.yml -Raw
