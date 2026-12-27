@@ -1,0 +1,83 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- any name; the DLL file name is what ends up in the CustomModules folder -->
+    <AssemblyName>MyCustomModules</AssemblyName>
+    <RootNamespace>BossMod</RootNamespace>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.26100.0</SupportedOSPlatformVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <LangVersion>preview</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <!-- CS0436: a module that replaces a built-in one reuses its full type name -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+
+    <XivLauncherDir>$(AppData)\XIVLauncher\</XivLauncherDir>
+    <DalamudLibPath>$(XivLauncherDir)addon\Hooks\dev\</DalamudLibPath>
+    <BmrInstallRoot>$(XivLauncherDir)installedPlugins\BossModReborn\</BmrInstallRoot>
+    <CustomModulesDir>$(XivLauncherDir)pluginConfigs\BossModReborn\CustomModules\</CustomModulesDir>
+    <!-- BossMod.SourceGen.dll from the fork release matching the installed plugin -->
+    <BmrSourceGen Condition="'$(BmrSourceGen)' == ''">$(MSBuildThisFileDirectory)BossMod.SourceGen.dll</BmrSourceGen>
+  </PropertyGroup>
+
+  <!-- same global usings as BossModReborn -->
+  <ItemGroup>
+    <Using Include="System" />
+    <Using Include="System.Collections" />
+    <Using Include="System.Collections.Concurrent" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Collections.Immutable" />
+    <Using Include="System.Runtime.InteropServices" />
+    <Using Include="System.Runtime.CompilerServices" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Numerics" />
+    <Using Include="System.Threading.Tasks" />
+    <Using Include="System.Text" />
+  </ItemGroup>
+
+  <!-- build against the newest installed BossModReborn (must be the fork); override with -p:BmrPluginDir=<folder> -->
+  <Target Name="ResolveBmrPluginDir" BeforeTargets="ResolveAssemblyReferences">
+    <Exec Condition="'$(BmrPluginDir)' == ''" ConsoleToMSBuild="true" StandardOutputImportance="low"
+          Command="powershell -NoProfile -Command &quot;(Get-ChildItem '$(BmrInstallRoot)' -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1).FullName&quot;">
+      <Output TaskParameter="ConsoleOutput" PropertyName="BmrPluginDir" />
+    </Exec>
+    <Error Condition="!Exists('$(BmrPluginDir)\BossModReborn.dll')" Text="BossModReborn not found in '$(BmrInstallRoot)'. Install the fork in Dalamud or pass -p:BmrPluginDir=&lt;folder&gt;." />
+    <Error Condition="!Exists('$(BmrSourceGen)')" Text="$(BmrSourceGen) not found. Download BossMod.SourceGen.dll from the fork release matching the installed plugin." />
+    <Message Importance="high" Text="Building against BossModReborn in $(BmrPluginDir)" />
+    <ItemGroup>
+      <Reference Include="BossModReborn"><HintPath>$(BmrPluginDir)\BossModReborn.dll</HintPath><Private>False</Private></Reference>
+      <Reference Include="RebornMaterial"><HintPath>$(BmrPluginDir)\RebornMaterial.dll</HintPath><Private>False</Private></Reference>
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <Analyzer Include="$(BmrSourceGen)" />
+    <!-- access to the plugin's internals; virtual members stay as they are, so `protected override` compiles -->
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+    <Publicize Include="BossModReborn" IncludeVirtualMembers="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="FFXIVClientStructs"><HintPath>$(DalamudLibPath)FFXIVClientStructs.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="InteropGenerator.Runtime"><HintPath>$(DalamudLibPath)InteropGenerator.Runtime.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Dalamud"><HintPath>$(DalamudLibPath)Dalamud.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Dalamud.Common"><HintPath>$(DalamudLibPath)Dalamud.Common.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Dalamud.Bindings.ImGui"><HintPath>$(DalamudLibPath)Dalamud.Bindings.ImGui.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Dalamud.Bindings.ImPlot"><HintPath>$(DalamudLibPath)Dalamud.Bindings.ImPlot.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Lumina"><HintPath>$(DalamudLibPath)Lumina.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Lumina.Excel"><HintPath>$(DalamudLibPath)Lumina.Excel.dll</HintPath><Private>False</Private></Reference>
+  </ItemGroup>
+
+  <!-- copy the DLL into the folder the fork loads custom modules from (-p:Deploy=false to skip) -->
+  <Target Name="DeployToCustomModules" AfterTargets="Build" Condition="'$(Deploy)' != 'false'">
+    <MakeDir Directories="$(CustomModulesDir)" Condition="!Exists('$(CustomModulesDir)')" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(CustomModulesDir)" />
+    <Message Importance="high" Text="Deployed $(TargetFileName) to $(CustomModulesDir)" />
+  </Target>
+
+</Project>

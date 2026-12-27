@@ -1,13 +1,14 @@
-From 61d5d34f375dea7450ef11a30ecbc57968de84e1 Mon Sep 17 00:00:00 2001
+From b8d54e6fea446bf2aaa34e779fc4713d9305a3fa Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
  config folder
 
-Loads BossModCustomModules.dll into the plugin's load context, merges its
-generated registries (custom modules override built-ins by type name or OID),
-validates incompatible assemblies up front, and lets custom assemblies hook
-plugin startup/shutdown (CustomPlugin.Initialize).
+Loads every DLL in pluginConfigs/BossModReborn/CustomModules into the plugin's load context and merges its
+generated registries before upstream's registries see them (custom entries replace built-ins with the same
+type name, primary actor OID, CFC or config key). Incompatible assemblies are rejected up front, loaded
+assemblies count as the plugin's own for the integrity check, and they can hook plugin startup/shutdown
+(CustomPlugin.Initialize).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
