@@ -1,4 +1,4 @@
-From 7e330fecd07b5fd7f33708656b02ed6c4666e962 Mon Sep 17 00:00:00 2001
+From 61d5d34f375dea7450ef11a30ecbc57968de84e1 Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
@@ -11,63 +11,31 @@ plugin startup/shutdown (CustomPlugin.Initialize).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- BossMod/Config/ConfigRoot.cs              |  30 +++
+ BossMod/Config/ConfigRoot.cs              |   4 +-
  BossMod/Config/GeneratedConfigMetadata.cs |   1 +
  BossMod/Encounters/BossModule.cs          |   2 +-
- BossMod/Encounters/BossModuleRegistry.cs  |  33 +++
- BossMod/Encounters/ZoneModuleRegistry.cs  |   2 +
- BossMod/Framework/CustomModules.cs        | 242 ++++++++++++++++++++++
+ BossMod/Encounters/BossModuleRegistry.cs  |   2 +-
+ BossMod/Encounters/ZoneModuleRegistry.cs  |   2 +-
+ BossMod/Framework/CustomModules.cs        | 283 ++++++++++++++++++++++
  BossMod/Plugin/Integrity.cs               |   6 +-
  BossMod/Plugin/Plugin.cs                  |   2 +
+ BossMod/UI/Settings/SettingsRenderer.cs   |   2 +-
  BossMod/Util/GeneratedEnumMetadata.cs     |   1 +
- 9 files changed, 316 insertions(+), 3 deletions(-)
+ 10 files changed, 297 insertions(+), 8 deletions(-)
  create mode 100644 BossMod/Framework/CustomModules.cs
 
 diff --git a/BossMod/Config/ConfigRoot.cs b/BossMod/Config/ConfigRoot.cs
-index a1a2f5867..778e38851 100644
+index a1a2f5867..a2efbbaf1 100644
 --- a/BossMod/Config/ConfigRoot.cs
 +++ b/BossMod/Config/ConfigRoot.cs
-@@ -55,6 +55,35 @@ public sealed class ConfigRoot
- 
-     private static long Now => Environment.TickCount64;
- 
-+    // fork addition: custom config nodes replace built-in ones with the same config key or type name, so their saved settings carry over
-+    private void RegisterCustomNodes()
-+    {
-+        var defaults = new Dictionary<Type, ConfigNode>();
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterConfigNodes), (Action<Type, ConfigNode>)((type, node) => defaults[type] = node));
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterConfigNodes), (Action<Type, ConfigNode>)((type, node) =>
-+        {
-+            var key = GeneratedConfigMetadata.Get(node).Key;
-+            if (_byKey.TryGetValue(key, out var existing) || type.FullName is { } fullName && _byTypeName.TryGetValue(fullName, out existing))
-+            {
-+                UnregisterNode(existing);
-+            }
-+            RegisterNode(type, node, defaults[type]);
-+        }));
-+    }
-+
-+    private void UnregisterNode(ConfigNodeState state)
-+    {
-+        var type = state.Node.GetType();
-+        _byKey.Remove(state.Key);
-+        _states.Remove(state);
-+        _byNode.Remove(state.Node);
-+        _nodes.Remove(type);
-+        if (type.FullName is { } fullName)
-+        {
-+            _byTypeName.Remove(fullName);
-+        }
-+    }
-+
-     public static void LogError(string message)
+@@ -64,8 +64,8 @@ public sealed class ConfigRoot
+     public void Initialize()
      {
-         Service.Log($"[Config] {message}");
-@@ -66,6 +95,7 @@ public sealed class ConfigRoot
          var defaults = new Dictionary<Type, ConfigNode>();
-         GeneratedRegistries.RegisterConfigNodes((type, node) => defaults[type] = node);
-         GeneratedRegistries.RegisterConfigNodes((type, node) => RegisterNode(type, node, defaults[type]));
-+        RegisterCustomNodes(); // fork addition
+-        GeneratedRegistries.RegisterConfigNodes((type, node) => defaults[type] = node);
+-        GeneratedRegistries.RegisterConfigNodes((type, node) => RegisterNode(type, node, defaults[type]));
++        CustomModules.RegisterConfigNodes((type, node) => defaults[type] = node);
++        CustomModules.RegisterConfigNodes((type, node) => RegisterNode(type, node, defaults[type]));
          _states.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
      }
  
@@ -97,84 +65,52 @@ index 7a1bcc0c2..4733e2e5d 100644
              throw new InvalidOperationException($"Boss component {typeof(T).FullName} was not registered by BossMod.SourceGen");
          }
 diff --git a/BossMod/Encounters/BossModuleRegistry.cs b/BossMod/Encounters/BossModuleRegistry.cs
-index fcf517856..63dc606af 100644
+index fcf517856..74b4bf3cd 100644
 --- a/BossMod/Encounters/BossModuleRegistry.cs
 +++ b/BossMod/Encounters/BossModuleRegistry.cs
-@@ -81,6 +81,39 @@ public static class BossModuleRegistry
-                 Service.Log($"[ModuleRegistry] Two boss modules have same primary actor OID: {type.FullName} and {byOID[info.PrimaryActorOID].ModuleType.FullName}");
-             }
-         });
-+
-+        // fork addition: custom modules replace built-in ones with the same type name or primary actor OID
-+        void Unregister(Info info)
-+        {
-+            byType.Remove(info.ModuleType);
-+            if (info.ModuleType.FullName is { } fullName && byName.GetValueOrDefault(fullName) == info)
-+            {
-+                byName.Remove(fullName);
-+            }
-+            if (byOID.GetValueOrDefault(info.PrimaryActorOID) == info)
-+            {
-+                byOID.Remove(info.PrimaryActorOID);
-+            }
-+        }
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterBossModules), (Action<Info>)(info =>
-+        {
-+            if (info.ModuleType.FullName is { } fullName && byName.TryGetValue(fullName, out var sameName))
-+            {
-+                Unregister(sameName);
-+            }
-+            if (byOID.TryGetValue(info.PrimaryActorOID, out var sameOID))
-+            {
-+                Unregister(sameOID);
-+            }
-+            byType[info.ModuleType] = info;
-+            if (info.ModuleType.FullName is { } name)
-+            {
-+                byName[name] = info;
-+            }
-+            byOID[info.PrimaryActorOID] = info;
-+            Service.Log($"[CustomModules] Registered custom boss module {info.ModuleType.FullName}");
-+        }));
-+
-         RegisteredModules = byOID.ToFrozenDictionary();
-         OrderedModules = [.. byOID.Values];
-         _modulesByType = byType.ToFrozenDictionary();
+@@ -68,7 +68,7 @@ public static class BossModuleRegistry
+         Dictionary<uint, Info> byOID = [];
+         Dictionary<Type, Info> byType = [];
+         Dictionary<string, Info> byName = [];
+-        GeneratedRegistries.RegisterBossModules(info =>
++        CustomModules.RegisterBossModules(info =>
+         {
+             var type = info.ModuleType;
+             byType[type] = info;
 diff --git a/BossMod/Encounters/ZoneModuleRegistry.cs b/BossMod/Encounters/ZoneModuleRegistry.cs
-index 292be44d7..0b6695c45 100644
+index 292be44d7..1903a0528 100644
 --- a/BossMod/Encounters/ZoneModuleRegistry.cs
 +++ b/BossMod/Encounters/ZoneModuleRegistry.cs
-@@ -27,6 +27,8 @@ public static class ZoneModuleRegistry
-                 Service.Log($"[ZoneModuleRegistry] Two zone modules have same CFCID: {info.ModuleType.FullName} and {byCFC[info.Desc.CFCID].ModuleType.FullName}");
-             }
-         });
-+        // fork addition: custom zone modules replace built-in ones for the same CFC
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterZoneModules), (Action<Info>)(info => byCFC[info.Desc.CFCID] = info));
-         _modulesByCFC = byCFC.ToFrozenDictionary();
-     }
- 
+@@ -20,7 +20,7 @@ public static class ZoneModuleRegistry
+     static ZoneModuleRegistry()
+     {
+         Dictionary<uint, Info> byCFC = [];
+-        GeneratedRegistries.RegisterZoneModules(info =>
++        CustomModules.RegisterZoneModules(info =>
+         {
+             if (!byCFC.TryAdd(info.Desc.CFCID, info))
+             {
 diff --git a/BossMod/Framework/CustomModules.cs b/BossMod/Framework/CustomModules.cs
 new file mode 100644
-index 000000000..6bed8ef12
+index 000000000..12c14897f
 --- /dev/null
 +++ b/BossMod/Framework/CustomModules.cs
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,283 @@
 +using System.IO;
 +using System.Reflection;
 +using System.Runtime.Loader;
 +
-+[assembly: InternalsVisibleTo(BossMod.CustomModules.AssemblyName)]
-+
 +namespace BossMod;
 +
 +// Loads boss module assemblies from the plugin config's CustomModules folder (fork addition).
-+// A custom assembly must be named CustomModules.AssemblyName and compiled with BossMod.SourceGen, so it carries its own GeneratedRegistries,
++// Every DLL there is loaded. A custom assembly is compiled with BossMod.SourceGen against a publicized BossModReborn reference (it reaches the plugin's
++// internals through IgnoresAccessChecksTo, e.g. via Krafs.Publicizer), so it carries its own GeneratedRegistries,
 +// GeneratedConfigMetadata and GeneratedEnumMetadata; their entries are merged into the plugin's own. Custom modules and config nodes replace
-+// built-in ones with the same full type name or primary actor OID, so settings and plans keyed by type name keep working.
++// built-in ones with the same full type name, primary actor OID, CFC or config key, so settings and plans keep working. Upstream code only
++// needs one-line hooks: its registries call RegisterBossModules/RegisterZoneModules/RegisterConfigNodes here instead of GeneratedRegistries.
 +public static class CustomModules
 +{
 +    public const string FolderName = "CustomModules";
-+    public const string AssemblyName = "BossModCustomModules";
 +
 +    private static readonly System.Threading.Lock _lock = new();
 +    private static Assembly[]? _assemblies;
@@ -217,11 +153,6 @@ index 000000000..6bed8ef12
 +                    var pdbPath = Path.ChangeExtension(file.FullName, ".pdb");
 +                    using var pdb = File.Exists(pdbPath) ? new MemoryStream(File.ReadAllBytes(pdbPath)) : null;
 +                    var assembly = context.LoadFromStream(dll, pdb);
-+                    if (assembly.GetName().Name != AssemblyName)
-+                    {
-+                        LogError($"Skipping {file.FullName}: assembly name must be {AssemblyName}, otherwise it can't access plugin internals");
-+                        continue;
-+                    }
 +                    Validate(assembly);
 +                    result.Add(assembly);
 +                    LogInfo($"Loaded custom module assembly {assembly.GetName()} from {file.FullName}");
@@ -346,6 +277,53 @@ index 000000000..6bed8ef12
 +    public static bool IsCustom(Type type) => IsCustom(type.Assembly);
 +    public static bool IsCustom(Assembly assembly) => Array.IndexOf(Assemblies, assembly) >= 0;
 +
++    // Upstream's registries call these instead of GeneratedRegistries.*: built-in entries that a custom assembly overrides are skipped,
++    // then the custom entries follow, so upstream's own registration code never sees a duplicate and needs no changes.
++    internal static void RegisterBossModules(Action<BossModuleRegistry.Info> register) => Merge(GeneratedRegistries.RegisterBossModules,
++        r => InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterBossModules), r), register, i => [i.ModuleType.FullName, i.PrimaryActorOID]);
++
++    internal static void RegisterZoneModules(Action<ZoneModuleRegistry.Info> register) => Merge(GeneratedRegistries.RegisterZoneModules,
++        r => InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterZoneModules), r), register, i => [i.Desc.CFCID]);
++
++    // a custom node takes over the built-in one with the same config key or type name, including its saved settings
++    internal static void RegisterConfigNodes(Action<Type, ConfigNode> register) => Merge<(Type Type, ConfigNode Node)>(
++        r => GeneratedRegistries.RegisterConfigNodes((t, n) => r((t, n))),
++        r => InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterConfigNodes), (Action<Type, ConfigNode>)((t, n) => r((t, n)))),
++        c => register(c.Type, c.Node), c => [GeneratedConfigMetadata.Get(c.Node).Key, c.Type.FullName]);
++
++    private static void Merge<T>(Action<Action<T>> builtIn, Action<Action<T>> custom, Action<T> register, Func<T, object?[]> keys)
++    {
++        List<T> customEntries = [];
++        HashSet<object> overridden = [];
++        custom(entry =>
++        {
++            customEntries.Add(entry);
++            foreach (var key in keys(entry))
++            {
++                if (key != null)
++                {
++                    overridden.Add(key);
++                }
++            }
++        });
++        builtIn(entry =>
++        {
++            foreach (var key in keys(entry))
++            {
++                if (key != null && overridden.Contains(key))
++                {
++                    LogInfo($"Built-in entry '{key}' is replaced by a custom one");
++                    return;
++                }
++            }
++            register(entry);
++        });
++        foreach (var entry in customEntries)
++        {
++            register(entry);
++        }
++    }
++
 +    // calls a static method of a generated partial class (e.g. GeneratedRegistries.RegisterBossModules) in each custom assembly
 +    internal static void InvokeGenerated(string className, string methodName, params object[] args)
 +    {
@@ -445,6 +423,19 @@ index 8c1f0fe8b..9df7942d5 100644
              _wndBossmod?.Dispose();
              Service.Condition.ConditionChange -= OnConditionChanged;
              Dx11ArenaRenderer.SetWorldOverlayNode(null);
+diff --git a/BossMod/UI/Settings/SettingsRenderer.cs b/BossMod/UI/Settings/SettingsRenderer.cs
+index fe1a03a5a..bce878b05 100644
+--- a/BossMod/UI/Settings/SettingsRenderer.cs
++++ b/BossMod/UI/Settings/SettingsRenderer.cs
+@@ -483,7 +483,7 @@ internal static class SettingsRenderer
+         if (_defaults == null)
+         {
+             _defaults = [];
+-            GeneratedRegistries.RegisterConfigNodes((type, n) => _defaults[type] = n);
++            CustomModules.RegisterConfigNodes((type, n) => _defaults[type] = n);
+         }
+         return _defaults.TryGetValue(node.GetType(), out var defaults) ? field.Getter(defaults) : null;
+     }
 diff --git a/BossMod/Util/GeneratedEnumMetadata.cs b/BossMod/Util/GeneratedEnumMetadata.cs
 index d6089db4c..29880f8ee 100644
 --- a/BossMod/Util/GeneratedEnumMetadata.cs

@@ -11,9 +11,11 @@ that loads extra boss module DLLs from `%APPDATA%\XIVLauncher\pluginConfigs\Boss
 versions of encounters can be maintained separately instead of in a full fork of the plugin. Everything else is
 unchanged.
 
-A custom module assembly must be named `BossModCustomModules` and be compiled with BossMod's `BossMod.SourceGen`
-analyzer against the same plugin version (rebuild it after every update; the plugin warns in chat otherwise, and
-ignores a DLL that no longer fits). Its boss and zone modules replace built-in ones with the same full type name,
+Every DLL in that folder is loaded, under any name. A custom module assembly is compiled with BossMod's
+`BossMod.SourceGen` analyzer (attached to every release as `BossMod.SourceGen.dll`) against the same plugin version
+(rebuild it after every update; the plugin warns in chat otherwise, and ignores a DLL that no longer fits). It reaches
+the plugin's internals through a publicized reference, e.g. with
+[Krafs.Publicizer](https://github.com/krafs/Publicizer): `<Publicize Include="BossModReborn" IncludeVirtualMembers="false" />`. Its boss and zone modules replace built-in ones with the same full type name,
 primary actor OID or CFC, and its config nodes replace built-in ones with the same `[ConfigKey]` or full type name, so
 existing settings and plans carry over. Rotation modules aren't loaded from custom assemblies.
 
