@@ -12,8 +12,13 @@ versions of encounters can be maintained separately instead of in a full fork of
 unchanged.
 
 A custom module assembly must be named `BossModCustomModules` and be compiled with BossMod's `BossMod.SourceGen`
-analyzer. Its modules replace built-in modules with the same full type name or primary actor OID, and its config
-nodes replace built-in ones with the same full type name, so existing settings and plans carry over.
+analyzer against the same plugin version (rebuild it after every update; the plugin warns in chat otherwise, and
+ignores a DLL that no longer fits). Its boss and zone modules replace built-in ones with the same full type name,
+primary actor OID or CFC, and its config nodes replace built-in ones with the same `[ConfigKey]` or full type name, so
+existing settings and plans carry over. Rotation modules aren't loaded from custom assemblies.
+
+BossMod Reborn refuses modules that come from other assemblies, to stop other plugins from changing it. Assemblies
+this fork loaded from the `CustomModules` folder count as part of the plugin; everything else is still refused.
 
 ## How it works
 
@@ -28,8 +33,8 @@ If the patches stop applying, the run fails and GitHub notifies you.
 
 ## Updating the patch
 
-Regenerate with `git format-patch -o patches/ <upstream-tag>..<patch-branch>` and bump `PATCH_REVISION`, otherwise
-Dalamud won't see an update.
+Regenerate with `git format-patch -o patches/ <upstream-tag>..<patch-branch>`. If the upstream tag is unchanged, also
+bump `PATCH_REVISION`, otherwise Dalamud won't see an update.
 
 ## Install
 
