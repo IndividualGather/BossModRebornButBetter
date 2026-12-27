@@ -1,4 +1,4 @@
-From ef60277a64c4426d4bc131e2f3ff3c173b960b2a Mon Sep 17 00:00:00 2001
+From 7e330fecd07b5fd7f33708656b02ed6c4666e962 Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
@@ -14,12 +14,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  BossMod/Config/ConfigRoot.cs              |  30 +++
  BossMod/Config/GeneratedConfigMetadata.cs |   1 +
  BossMod/Encounters/BossModule.cs          |   2 +-
- BossMod/Encounters/BossModuleRegistry.cs  |  34 ++-
- BossMod/Encounters/ZoneModuleRegistry.cs  |   7 +-
- BossMod/Framework/CustomModules.cs        | 241 ++++++++++++++++++++++
+ BossMod/Encounters/BossModuleRegistry.cs  |  33 +++
+ BossMod/Encounters/ZoneModuleRegistry.cs  |   2 +
+ BossMod/Framework/CustomModules.cs        | 242 ++++++++++++++++++++++
+ BossMod/Plugin/Integrity.cs               |   6 +-
  BossMod/Plugin/Plugin.cs                  |   2 +
  BossMod/Util/GeneratedEnumMetadata.cs     |   1 +
- 8 files changed, 315 insertions(+), 3 deletions(-)
+ 9 files changed, 316 insertions(+), 3 deletions(-)
  create mode 100644 BossMod/Framework/CustomModules.cs
 
 diff --git a/BossMod/Config/ConfigRoot.cs b/BossMod/Config/ConfigRoot.cs
@@ -96,74 +97,68 @@ index 7a1bcc0c2..4733e2e5d 100644
              throw new InvalidOperationException($"Boss component {typeof(T).FullName} was not registered by BossMod.SourceGen");
          }
 diff --git a/BossMod/Encounters/BossModuleRegistry.cs b/BossMod/Encounters/BossModuleRegistry.cs
-index e30ffd788..e8f381195 100644
+index fcf517856..63dc606af 100644
 --- a/BossMod/Encounters/BossModuleRegistry.cs
 +++ b/BossMod/Encounters/BossModuleRegistry.cs
-@@ -60,7 +60,39 @@ public static class BossModuleRegistry
-     private static readonly Dictionary<Type, Info> _modulesByType = []; // [module-type] = module info
-     private static readonly Dictionary<string, Info> _modulesByName = []; // [module-type-full-name] = module info
- 
--    static BossModuleRegistry() => GeneratedRegistries.RegisterBossModules(Register);
-+    static BossModuleRegistry()
-+    {
-+        GeneratedRegistries.RegisterBossModules(Register);
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterBossModules), (Action<Info>)RegisterCustom);
-+    }
+@@ -81,6 +81,39 @@ public static class BossModuleRegistry
+                 Service.Log($"[ModuleRegistry] Two boss modules have same primary actor OID: {type.FullName} and {byOID[info.PrimaryActorOID].ModuleType.FullName}");
+             }
+         });
 +
-+    // custom modules replace built-in ones with the same type name or primary actor OID
-+    private static void RegisterCustom(Info info)
-+    {
-+        if (info.ModuleType.FullName is { } fullName && _modulesByName.TryGetValue(fullName, out var sameName))
++        // fork addition: custom modules replace built-in ones with the same type name or primary actor OID
++        void Unregister(Info info)
 +        {
-+            Unregister(sameName);
++            byType.Remove(info.ModuleType);
++            if (info.ModuleType.FullName is { } fullName && byName.GetValueOrDefault(fullName) == info)
++            {
++                byName.Remove(fullName);
++            }
++            if (byOID.GetValueOrDefault(info.PrimaryActorOID) == info)
++            {
++                byOID.Remove(info.PrimaryActorOID);
++            }
 +        }
-+        if (RegisteredModules.TryGetValue(info.PrimaryActorOID, out var sameOID))
++        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterBossModules), (Action<Info>)(info =>
 +        {
-+            Unregister(sameOID);
-+        }
-+        Register(info);
-+        Service.Log($"[CustomModules] Registered custom boss module {info.ModuleType.FullName}");
-+    }
++            if (info.ModuleType.FullName is { } fullName && byName.TryGetValue(fullName, out var sameName))
++            {
++                Unregister(sameName);
++            }
++            if (byOID.TryGetValue(info.PrimaryActorOID, out var sameOID))
++            {
++                Unregister(sameOID);
++            }
++            byType[info.ModuleType] = info;
++            if (info.ModuleType.FullName is { } name)
++            {
++                byName[name] = info;
++            }
++            byOID[info.PrimaryActorOID] = info;
++            Service.Log($"[CustomModules] Registered custom boss module {info.ModuleType.FullName}");
++        }));
 +
-+    private static void Unregister(Info info)
-+    {
-+        _modulesByType.Remove(info.ModuleType);
-+        if (info.ModuleType.FullName is { } fullName && _modulesByName.GetValueOrDefault(fullName) == info)
-+        {
-+            _modulesByName.Remove(fullName);
-+        }
-+        if (RegisteredModules.GetValueOrDefault(info.PrimaryActorOID) == info)
-+        {
-+            RegisteredModules.Remove(info.PrimaryActorOID);
-+        }
-+    }
- 
-     private static void Register(Info info)
-     {
+         RegisteredModules = byOID.ToFrozenDictionary();
+         OrderedModules = [.. byOID.Values];
+         _modulesByType = byType.ToFrozenDictionary();
 diff --git a/BossMod/Encounters/ZoneModuleRegistry.cs b/BossMod/Encounters/ZoneModuleRegistry.cs
-index aab8bde9e..0e717571f 100644
+index 292be44d7..0b6695c45 100644
 --- a/BossMod/Encounters/ZoneModuleRegistry.cs
 +++ b/BossMod/Encounters/ZoneModuleRegistry.cs
-@@ -15,7 +15,12 @@ public static class ZoneModuleRegistry
+@@ -27,6 +27,8 @@ public static class ZoneModuleRegistry
+                 Service.Log($"[ZoneModuleRegistry] Two zone modules have same CFCID: {info.ModuleType.FullName} and {byCFC[info.Desc.CFCID].ModuleType.FullName}");
+             }
+         });
++        // fork addition: custom zone modules replace built-in ones for the same CFC
++        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterZoneModules), (Action<Info>)(info => byCFC[info.Desc.CFCID] = info));
+         _modulesByCFC = byCFC.ToFrozenDictionary();
+     }
  
-     private static readonly Dictionary<uint, Info> _modulesByCFC = [];
- 
--    static ZoneModuleRegistry() => GeneratedRegistries.RegisterZoneModules(Register);
-+    static ZoneModuleRegistry()
-+    {
-+        GeneratedRegistries.RegisterZoneModules(Register);
-+        // custom zone modules replace built-in ones for the same CFC
-+        CustomModules.InvokeGenerated(nameof(GeneratedRegistries), nameof(GeneratedRegistries.RegisterZoneModules), (Action<Info>)(info => _modulesByCFC[info.Desc.CFCID] = info));
-+    }
- 
-     private static void Register(Info info)
-     {
 diff --git a/BossMod/Framework/CustomModules.cs b/BossMod/Framework/CustomModules.cs
 new file mode 100644
-index 000000000..77c6fd3a9
+index 000000000..6bed8ef12
 --- /dev/null
 +++ b/BossMod/Framework/CustomModules.cs
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,242 @@
 +using System.IO;
 +using System.Reflection;
 +using System.Runtime.Loader;
@@ -348,7 +343,8 @@ index 000000000..77c6fd3a9
 +    private static void LogInfo(string msg) => Service.Logger?.Information($"[CustomModules] {msg}");
 +    private static void LogError(string msg) => Service.Logger?.Error($"[CustomModules] {msg}");
 +
-+    public static bool IsCustom(Type type) => Array.IndexOf(Assemblies, type.Assembly) >= 0;
++    public static bool IsCustom(Type type) => IsCustom(type.Assembly);
++    public static bool IsCustom(Assembly assembly) => Array.IndexOf(Assemblies, assembly) >= 0;
 +
 +    // calls a static method of a generated partial class (e.g. GeneratedRegistries.RegisterBossModules) in each custom assembly
 +    internal static void InvokeGenerated(string className, string methodName, params object[] args)
@@ -405,11 +401,35 @@ index 000000000..77c6fd3a9
 +        }
 +    }
 +}
+diff --git a/BossMod/Plugin/Integrity.cs b/BossMod/Plugin/Integrity.cs
+index 28ec71616..46ee9fa52 100644
+--- a/BossMod/Plugin/Integrity.cs
++++ b/BossMod/Plugin/Integrity.cs
+@@ -12,7 +12,9 @@ public static class Integrity
+ 
+     public static Violation? Current => _current;
+ 
+-    public static bool IsOwn(Type? type) => type?.Assembly == _own;
++    // fork addition: assemblies our own loader took from the CustomModules folder count as part of BossMod Reborn
++    public static bool IsOwn(Type? type) => type != null && IsOwn(type.Assembly);
++    private static bool IsOwn(Assembly assembly) => assembly == _own || CustomModules.IsCustom(assembly);
+ 
+     public static bool Accept(Type type, params ReadOnlySpan<Delegate> callbacks)
+     {
+@@ -26,7 +28,7 @@ public static class Integrity
+         for (var i = 0; i < len; ++i)
+         {
+             var method = callbacks[i].Method;
+-            if (method.Module.Assembly != _own)
++            if (!IsOwn(method.Module.Assembly))
+             {
+                 Report(method.Module.Assembly, $"{type.FullName} was replaced from outside BossMod Reborn");
+                 return false;
 diff --git a/BossMod/Plugin/Plugin.cs b/BossMod/Plugin/Plugin.cs
-index 3be172937..8301a59bc 100644
+index 8c1f0fe8b..9df7942d5 100644
 --- a/BossMod/Plugin/Plugin.cs
 +++ b/BossMod/Plugin/Plugin.cs
-@@ -142,6 +142,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
+@@ -145,6 +145,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
          UIPlanDatabaseEditor.ReplayDirectory = new(replayDir);
          _wndPlan = new(_planner, _amex, () => OpenSettings("Presets"));
          _wndDebug = new(_ws, _planner, _zonemod, _amex, _movementOverride, _hintsBuilder, _rsr);
@@ -417,24 +437,24 @@ index 3be172937..8301a59bc 100644
          RebornUI.MaterialUI.Start(_dalamud, _ws, _presetDB, _planDB, _planner, _ai, new DirectoryInfo(replayDir));
          _commands = new(OpenSettings, _wndDebug, _wndReplay, _wndPlan, _ai, _planner);
          _frame = new(_ws, _hints, _wsSync, _partyRoles, _bossmod, _zonemod, _hintsBuilder, _amex, _movementOverride, _planner, _ai, _broadcast, _dtr, new(_ws, _hints, _movementOverride, _amex, _cancelCastTweak));
-@@ -164,6 +165,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
-             }
+@@ -169,6 +170,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
              _dalamud.UiBuilder.Draw -= UpdateConfig;
+             _dalamud.UiBuilder.Draw -= CheckIntegrity;
              _dalamud.ActivePluginsChanged -= OnActivePluginsChanged;
 +            CustomModules.DisposePlugins(); // fork addition
              _wndBossmod?.Dispose();
              Service.Condition.ConditionChange -= OnConditionChanged;
              Dx11ArenaRenderer.SetWorldOverlayNode(null);
 diff --git a/BossMod/Util/GeneratedEnumMetadata.cs b/BossMod/Util/GeneratedEnumMetadata.cs
-index 10cdb8231..517c17701 100644
+index d6089db4c..29880f8ee 100644
 --- a/BossMod/Util/GeneratedEnumMetadata.cs
 +++ b/BossMod/Util/GeneratedEnumMetadata.cs
-@@ -41,6 +41,7 @@ internal static partial class GeneratedEnumMetadata
+@@ -43,6 +43,7 @@ internal static partial class GeneratedEnumMetadata
      {
          Dictionary<Type, Lazy<EnumMetadata>> result = [];
          Register(result);
 +        CustomModules.InvokeGenerated(nameof(GeneratedEnumMetadata), nameof(Register), result);
-         return result;
+         return result.ToFrozenDictionary();
      }
  
 -- 
