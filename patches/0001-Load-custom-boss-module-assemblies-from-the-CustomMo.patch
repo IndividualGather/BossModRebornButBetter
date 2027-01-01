@@ -1,4 +1,4 @@
-From b8d54e6fea446bf2aaa34e779fc4713d9305a3fa Mon Sep 17 00:00:00 2001
+From e6e22cb64fa61f9e8e28d2a7c6ec2adfcd1ed6ee Mon Sep 17 00:00:00 2001
 From: Individual Gather <individual.gather@noreply.local>
 Date: Sat, 5 Dec 2026 16:59:52 +0100
 Subject: [PATCH] Load custom boss module assemblies from the CustomModules
@@ -26,10 +26,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 BossMod/Framework/CustomModules.cs
 
 diff --git a/BossMod/Config/ConfigRoot.cs b/BossMod/Config/ConfigRoot.cs
-index a1a2f5867..a2efbbaf1 100644
+index 602078e60..85d782775 100644
 --- a/BossMod/Config/ConfigRoot.cs
 +++ b/BossMod/Config/ConfigRoot.cs
-@@ -64,8 +64,8 @@ public sealed class ConfigRoot
+@@ -65,8 +65,8 @@ public sealed class ConfigRoot
      public void Initialize()
      {
          var defaults = new Dictionary<Type, ConfigNode>();
@@ -38,13 +38,13 @@ index a1a2f5867..a2efbbaf1 100644
 +        CustomModules.RegisterConfigNodes((type, node) => defaults[type] = node);
 +        CustomModules.RegisterConfigNodes((type, node) => RegisterNode(type, node, defaults[type]));
          _states.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
-     }
- 
+         foreach (var former in _byFormerKey.Keys)
+         {
 diff --git a/BossMod/Config/GeneratedConfigMetadata.cs b/BossMod/Config/GeneratedConfigMetadata.cs
-index bec48b083..0d8f639ad 100644
+index 2db2f440e..c340c95e4 100644
 --- a/BossMod/Config/GeneratedConfigMetadata.cs
 +++ b/BossMod/Config/GeneratedConfigMetadata.cs
-@@ -93,6 +93,7 @@ internal static partial class GeneratedConfigMetadata
+@@ -95,6 +95,7 @@ internal static partial class GeneratedConfigMetadata
      {
          Dictionary<Type, ConfigTypeMetadata> result = [];
          Register(result);
@@ -66,10 +66,10 @@ index 7a1bcc0c2..4733e2e5d 100644
              throw new InvalidOperationException($"Boss component {typeof(T).FullName} was not registered by BossMod.SourceGen");
          }
 diff --git a/BossMod/Encounters/BossModuleRegistry.cs b/BossMod/Encounters/BossModuleRegistry.cs
-index fcf517856..74b4bf3cd 100644
+index 327aba3dc..f06c3f3b4 100644
 --- a/BossMod/Encounters/BossModuleRegistry.cs
 +++ b/BossMod/Encounters/BossModuleRegistry.cs
-@@ -68,7 +68,7 @@ public static class BossModuleRegistry
+@@ -74,7 +74,7 @@ public static class BossModuleRegistry
          Dictionary<uint, Info> byOID = [];
          Dictionary<Type, Info> byType = [];
          Dictionary<string, Info> byName = [];
@@ -405,20 +405,20 @@ index 28ec71616..46ee9fa52 100644
                  Report(method.Module.Assembly, $"{type.FullName} was replaced from outside BossMod Reborn");
                  return false;
 diff --git a/BossMod/Plugin/Plugin.cs b/BossMod/Plugin/Plugin.cs
-index 8c1f0fe8b..9df7942d5 100644
+index 4774c3580..fff022ef4 100644
 --- a/BossMod/Plugin/Plugin.cs
 +++ b/BossMod/Plugin/Plugin.cs
-@@ -145,6 +145,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
+@@ -143,6 +143,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
          UIPlanDatabaseEditor.ReplayDirectory = new(replayDir);
-         _wndPlan = new(_planner, _amex, () => OpenSettings("Presets"));
+         _wndPlan = new(_planner, _amex, () => OpenSettings("Cooldown plans"));
          _wndDebug = new(_ws, _planner, _zonemod, _amex, _movementOverride, _hintsBuilder, _rsr);
 +        CustomModules.InitializePlugins(_ws, _bossmod, _zonemod); // fork addition
-         RebornUI.MaterialUI.Start(_dalamud, _ws, _presetDB, _planDB, _planner, _ai, new DirectoryInfo(replayDir));
-         _commands = new(OpenSettings, _wndDebug, _wndReplay, _wndPlan, _ai, _planner);
+         RebornUI.MaterialUI.Start(_dalamud, _ws, _planDB, _planner, _ai, new DirectoryInfo(replayDir));
+         _commands = new(OpenSettings, _wndDebug, _wndReplay, _wndPlan, _planner);
          _frame = new(_ws, _hints, _wsSync, _partyRoles, _bossmod, _zonemod, _hintsBuilder, _amex, _movementOverride, _planner, _ai, _broadcast, _dtr, new(_ws, _hints, _movementOverride, _amex, _cancelCastTweak));
-@@ -169,6 +170,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
-             _dalamud.UiBuilder.Draw -= UpdateConfig;
-             _dalamud.UiBuilder.Draw -= CheckIntegrity;
+@@ -173,6 +174,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
+                 _ipc.Dispose();
+             }
              _dalamud.ActivePluginsChanged -= OnActivePluginsChanged;
 +            CustomModules.DisposePlugins(); // fork addition
              _wndBossmod?.Dispose();

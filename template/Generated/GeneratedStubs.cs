@@ -26,7 +26,6 @@ namespace BossMod
     internal static partial class GeneratedFactories
     {
         private static partial void RegisterTypes(Dictionary<string, Type> types);
-        internal static partial bool TryCreateStrategyRenderer(Type type, out Autorotation.IStrategyRenderer renderer);
         internal static partial bool TryCreatePropertyRenderer(Type type, out PropertyRenderer renderer);
         internal static partial R CreateUnmanagedRotation<R>(BossModule module) where R : QuestBattle.UnmanagedRotation;
     }
